@@ -26,16 +26,17 @@ class MorpheToNexFusionConverter(private val config: ConversionConfig) {
         }
 
         val upstreamExperimental = parser.extractExperimentalTargetVersions(config.inputDir, config.packageName)
+        val upstreamSupportedExperimental = upstreamExperimental - config.pinnedSupportedVersions.toSet()
         val effectiveConfig = if (config.targetVersions.isEmpty()) {
             val detected = parser.extractTargetVersions(config.inputDir, config.packageName)
             if (detected.isNotEmpty()) {
                 println("  Auto-detected target versions: ${detected.joinToString(", ")}")
-                config.copy(targetVersions = detected, experimentalVersions = upstreamExperimental)
+                config.copy(targetVersions = detected, experimentalVersions = upstreamSupportedExperimental)
             } else {
-                config.copy(experimentalVersions = upstreamExperimental)
+                config.copy(experimentalVersions = upstreamSupportedExperimental)
             }
         } else {
-            config.copy(experimentalVersions = upstreamExperimental)
+            config.copy(experimentalVersions = upstreamSupportedExperimental)
         }
 
         println("🔄 Converting to NexFusion format...")

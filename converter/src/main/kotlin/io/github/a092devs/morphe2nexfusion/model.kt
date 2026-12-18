@@ -10,6 +10,8 @@ data class ConversionConfig(
     val patchVersion: String,
     val targetVersions: List<String> = emptyList(),
     val experimentalVersions: Set<String> = emptySet(),
+    /** Explicitly provided target versions that must be declared supported (not experimental). */
+    val pinnedSupportedVersions: List<String> = emptyList(),
     val appIconColor: Int? = null,
     val bundleName: String,
 )

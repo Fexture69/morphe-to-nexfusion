@@ -21,6 +21,10 @@ class NexFusionGenerator {
     }
 
     private fun convertPatch(morphe: MorphePatch, symbolName: String): NexFusionPatch {
+        ManualPorts.sourceFor(morphe.name)?.let { source ->
+            return manualPatch(source, morphe, symbolName)
+        }
+
         val imports = linkedSetOf("io.github.a092devs.nexfusion.patch")
         val safeName = escapeKotlinString(morphe.name)
         val safeDesc = escapeKotlinString(morphe.description)
@@ -156,6 +160,35 @@ class NexFusionGenerator {
             hookCode = hookCode,
             imports = imports.toList().sorted(),
             hasRuntimeHook = hasHook,
+            aiPorted = false,
+        )
+    }
+
+    /** Wraps a hand-written runtime patch; the source must define `val <symbolName> = patch(...)`. */
+    private fun manualPatch(source: String, morphe: MorphePatch, symbolName: String): NexFusionPatch {
+        val imports = mutableListOf<String>()
+        val bodyLines = mutableListOf<String>()
+        for (line in source.lines()) {
+            val trimmed = line.trim()
+            if (trimmed.startsWith("import ")) {
+                imports.add(trimmed.removePrefix("import ").trim())
+            } else {
+                bodyLines.add(line)
+            }
+        }
+        val hookCode = bodyLines.joinToString("\n").trim()
+        require(hookCode.contains("val $symbolName = patch(")) {
+            "Manual port for '${morphe.name}' must define val $symbolName = patch("
+        }
+        return NexFusionPatch(
+            name = symbolName,
+            description = morphe.description,
+            use = morphe.isEnabledByDefault,
+            dependencies = morphe.dependencies,
+            preferences = morphe.preferences.map { it.key },
+            hookCode = hookCode,
+            imports = imports.distinct().sorted(),
+            hasRuntimeHook = true,
             aiPorted = false,
         )
     }

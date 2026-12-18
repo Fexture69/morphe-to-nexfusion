@@ -26,6 +26,11 @@ on:
         required: false
         type: string
         default: ''
+      pinned_supported_versions:
+        description: 'Comma-separated target versions to declare supported even if upstream marks them experimental'
+        required: false
+        type: string
+        default: ''
       app_icon_color:
         description: 'App icon color as 0xRRGGBB (optional)'
         required: false
@@ -60,6 +65,7 @@ jobs:
       package_name: ${{ steps.validate.outputs.package_name }}
       patch_version: ${{ steps.validate.outputs.patch_version }}
       target_versions: ${{ steps.validate.outputs.target_versions }}
+      pinned_supported_versions: ${{ steps.validate.outputs.pinned_supported_versions }}
       app_icon_color: ${{ steps.validate.outputs.app_icon_color }}
       create_release: ${{ steps.validate.outputs.create_release }}
       safe_app_name: ${{ steps.validate.outputs.safe_app_name }}
@@ -80,6 +86,7 @@ jobs:
             PACKAGE_NAME="${{ github.event.inputs.package_name }}"
             PATCH_VERSION="${{ github.event.inputs.patch_version }}"
             TARGET_VERSIONS="${{ github.event.inputs.target_versions }}"
+            PINNED_SUPPORTED_VERSIONS="${{ github.event.inputs.pinned_supported_versions }}"
             APP_ICON_COLOR="${{ github.event.inputs.app_icon_color }}"
             CREATE_RELEASE="${{ github.event.inputs.create_release }}"
             PATCH_REPO_URL="${{ github.event.inputs.patch_repo_url }}"
@@ -95,6 +102,7 @@ jobs:
             PACKAGE_NAME=$(extract_field "Target App Package Name")
             PATCH_VERSION=$(extract_field "Morphe Patch Version")
             TARGET_VERSIONS=$(extract_field "Target App Versions")
+            PINNED_SUPPORTED_VERSIONS=""
             APP_ICON_COLOR=$(extract_field "App Icon Color (0xRRGGBB)")
             PATCH_REPO_URL=$(extract_field "Morphe Patch Repository URL")
             CREATE_RELEASE="true"
@@ -113,6 +121,7 @@ jobs:
           echo "package_name=$PACKAGE_NAME" >> $GITHUB_OUTPUT
           echo "patch_version=$PATCH_VERSION" >> $GITHUB_OUTPUT
           echo "target_versions=$TARGET_VERSIONS" >> $GITHUB_OUTPUT
+          echo "pinned_supported_versions=$PINNED_SUPPORTED_VERSIONS" >> $GITHUB_OUTPUT
           echo "app_icon_color=$APP_ICON_COLOR" >> $GITHUB_OUTPUT
           echo "create_release=$CREATE_RELEASE" >> $GITHUB_OUTPUT
           echo "safe_app_name=$SAFE_APP_NAME" >> $GITHUB_OUTPUT
@@ -276,6 +285,7 @@ jobs:
           PACKAGE_NAME: ${{ needs.validate.outputs.package_name }}
           PATCH_VERSION: ${{ steps.resolve_version.outputs.patch_version }}
           TARGET_VERSIONS: ${{ needs.validate.outputs.target_versions }}
+          PINNED_SUPPORTED_VERSIONS: ${{ needs.validate.outputs.pinned_supported_versions }}
           APP_ICON_COLOR: ${{ needs.validate.outputs.app_icon_color }}
           BUNDLE_NAME: ${{ steps.resolve_version.outputs.bundle_name }}
           OUTPUT_DIR: ${{ runner.temp }}/bundle-output
@@ -299,6 +309,7 @@ jobs:
             --package "$PACKAGE_NAME" \
             --version "$PATCH_VERSION" \
             ${TARGET_VERSIONS:+--targets "$TARGET_VERSIONS"} \
+            ${PINNED_SUPPORTED_VERSIONS:+--pin-supported "$PINNED_SUPPORTED_VERSIONS"} \
             ${APP_ICON_COLOR:+--icon-color "$APP_ICON_COLOR"} \
             --bundle-name "$BUNDLE_NAME" 2>&1 | tee "$OUTPUT_DIR/converter.log"
           EXIT_CODE=${PIPESTATUS[0]}

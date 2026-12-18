@@ -383,35 +383,8 @@ class MorpheParser {
             )
         }
 
-        // 3. Direct smali return-void or const/4 return at index 0
-        if (hooks.isEmpty() && fingerprints.isNotEmpty()) {
-            val hasReturnVoid = body.contains("return-void")
-            val hasReturnFalse = Regex("""const/4\s+[vp]\d+,\s*0x0\s+return\s+[vp]\d+""").containsMatchIn(body)
-            val hasReturnTrue = Regex("""const/4\s+[vp]\d+,\s*0x1\s+return\s+[vp]\d+""").containsMatchIn(body)
-            val fp = fingerprints.first()
-            val hookType = when {
-                hasReturnFalse || hasReturnTrue -> "return_const"
-                hasReturnVoid && fp.returnType == "V" -> "return_void"
-                else -> "log_only"
-            }
-            val retConst = when {
-                hasReturnFalse -> "false"
-                hasReturnTrue -> "true"
-                else -> null
-            }
-            if (fp.strings.isNotEmpty() || fp.methodName.isNotEmpty()) {
-                hooks.add(
-                    MorpheHook(
-                        targetClass = "",
-                        targetMethod = fp.name,
-                        hookType = hookType,
-                        code = "",
-                        fingerprint = fp,
-                        returnConst = retConst,
-                    )
-                )
-            }
-        }
+        // No smali-return heuristic here: matching a random fingerprint and forcing a return
+        // constant corrupts app behavior. Patches that need real ported logic use ManualPorts.
 
         return hooks
     }
