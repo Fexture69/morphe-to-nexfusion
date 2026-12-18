@@ -114,7 +114,7 @@ class MorpheParser {
         "com.spotify.music" to "spotify",
         "com.crunchyroll.crunchyroid" to "crunchyroll",
         "com.google.android.apps.maps" to "maps",
-        "com.google.android.apps.photos" to "photos",
+        "com.google.android.apps.photos" to "googlephotos",
         "com.twitter.android" to "twitter",
         "org.videolan.vlc" to "vlc",
     )
@@ -140,10 +140,10 @@ class MorpheParser {
                     .filter { it.isFile && it.extension == "kt" }
                     .forEach { results.add(it) }
             }
-            return results.distinct()
         }
 
-        // 2. Fallback to known package aliases across any root package (app/morphe/patches/<alias>, app/template/patches/<alias>, etc.)
+        // 2. Also match known package aliases across any root package (app/morphe/patches/<alias>, app/template/patches/<alias>, etc.)
+        //    Union with step 1 so a Compatibility file in shared code doesn't shadow the app's actual patch folder.
         val alias = packageDirAliases[targetPackage]
         val pkgLeaf = targetPackage.substringAfterLast('.')
         val dirNames = listOfNotNull(alias, pkgLeaf).distinct()
