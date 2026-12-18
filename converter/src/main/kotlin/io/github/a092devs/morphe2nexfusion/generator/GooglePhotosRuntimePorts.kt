@@ -47,24 +47,11 @@ internal val googlePhotosRuntimePorts: Map<String, String> = mapOf(
         import io.github.a092devs.nexfusion.patch
         import org.luckypray.dexkit.wrap.DexMethod
 
-        private object MorpheTelemetry {
-            val disabled: Unit
-                get() {
-                    DexMethod("Lcom/google/firebase/analytics/FirebaseAnalytics;->logEvent(Ljava/lang/String;Landroid/os/Bundle;)V").hookMethod(object : XC_MethodHook() {
-                        override fun beforeHookedMethod(param: MethodHookParam) { param.result = null }
-                    })
-                    DexMethod("Lcom/google/firebase/analytics/FirebaseAnalytics;->setUserProperty(Ljava/lang/String;Ljava/lang/String;)V").hookMethod(object : XC_MethodHook() {
-                        override fun beforeHookedMethod(param: MethodHookParam) { param.result = null }
-                    })
-                }
-        }
-
         val RemoveTelemetryAnalytics = patch(
             name = "Remove telemetry & analytics",
             description = "Drops Firebase logging and user-property events at runtime; Android manifest AD_ID removal still requires a resource rebuild.",
             use = true,
         ) {
-            MorpheTelemetry.disabled
             DexMethod("Lcom/google/firebase/analytics/FirebaseAnalytics;->setAnalyticsCollectionEnabled(Z)V").hookMethod(object : XC_MethodHook() {
                 override fun beforeHookedMethod(param: MethodHookParam) {
                     param.args[0] = false
@@ -185,8 +172,8 @@ internal val googlePhotosRuntimePorts: Map<String, String> = mapOf(
             strings = listOf("TextRenderingUtils"),
         )
 
-        private object StoryFontsMemoryCarousel {
-            private val cache = mutableMapOf<String, Uri>()
+        private object StoryFontFetcher {
+            private val cache: MutableMap<String, Uri> = mutableMapOf()
             fun fetch(raw: String?): Uri? {
                 raw ?: return null
                 if (!raw.startsWith("https://") || !raw.contains("font", ignoreCase = true)) return null
@@ -219,7 +206,7 @@ internal val googlePhotosRuntimePorts: Map<String, String> = mapOf(
             GoogleSansResolver.hookMethod(object : XC_MethodHook() {
                 override fun afterHookedMethod(param: MethodHookParam) {
                     if (param.result != null) return
-                    param.result = StoryFontsMemoryCarousel.fetch(param.args.getOrNull(0) as? String)
+                    param.result = StoryFontFetcher.fetch(param.args.getOrNull(0) as? String)
                 }
             })
         }
