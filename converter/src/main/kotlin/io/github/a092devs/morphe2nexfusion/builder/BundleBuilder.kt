@@ -30,6 +30,8 @@ class BundleBuilder(private val config: ConversionConfig) {
             generateBuildGradle(bundleDir)
             generateBundleEntry(bundleDir, patches)
             generatePatchFiles(bundleDir, patches)
+            generateSupportHelper(bundleDir)
+            copyExtensionSources(bundleDir)
 
             val gradleResult = runGradleBuild(bundleDir)
             if (!gradleResult) {
@@ -66,12 +68,14 @@ class BundleBuilder(private val config: ConversionConfig) {
             dexkit = "2.3.0"
             gson = "2.15.0"
             kotlinxCoroutinesAndroid = "1.11.0"
+            annotation = "1.9.1"
 
             [libraries]
             nexfusion-patcher = { group = "io.github.a092devs.nexfusion", name = "patcher", version.ref = "patcher" }
             dexkit = { group = "org.luckypray", name = "dexkit", version.ref = "dexkit" }
             gson = { group = "com.google.code.gson", name = "gson", version.ref = "gson" }
             kotlinx-coroutines-android = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-android", version.ref = "kotlinxCoroutinesAndroid" }
+            annotation = { group = "androidx.annotation", name = "annotation", version.ref = "annotation" }
 
             [plugins]
             nexfusion-bundle = { id = "nexfusion.bundle", version.ref = "nexfusionBuildLogic" }
@@ -134,6 +138,8 @@ class BundleBuilder(private val config: ConversionConfig) {
         val pkg = "io.github.a092devs.nexfusion.bundle.${safePackageSuffix()}"
 
         File(bundleDir, "build.gradle.kts").writeText("""
+            import org.gradle.api.tasks.compile.JavaCompile
+
             plugins {
                 alias(libs.plugins.nexfusion.bundle)
             }
@@ -156,6 +162,11 @@ class BundleBuilder(private val config: ConversionConfig) {
                         excludes += listOf("META-INF/**", "kotlin/**")
                     }
                 }
+
+                compileOptions {
+                    sourceCompatibility = JavaVersion.VERSION_17
+                    targetCompatibility = JavaVersion.VERSION_17
+                }
             }
 
             nexfusionBundle {
@@ -169,10 +180,15 @@ class BundleBuilder(private val config: ConversionConfig) {
 
             dependencies {
                 compileOnly(libs.nexfusion.patcher)
+                compileOnly(libs.annotation)
                 compileOnly(libs.dexkit)
                 implementation(libs.gson)
                 implementation(libs.kotlinx.coroutines.android)
                 runtimeOnly(libs.dexkit)
+            }
+
+            tasks.withType<JavaCompile>().configureEach {
+                options.encoding = "UTF-8"
             }
         """.trimIndent())
     }
@@ -273,6 +289,125 @@ class BundleBuilder(private val config: ConversionConfig) {
                 "package $packageName.patches\n\n$importLines\n\n${patch.hookCode}\n"
             )
         }
+    }
+
+    private fun copyExtensionSources(dir: File) {
+        val sharedMain = File(config.inputDir, "extensions/shared/library/src/main")
+        val javaDir = File(sharedMain, "java")
+        if (javaDir.isDirectory) {
+            javaDir.copyRecursively(File(dir, "bundle/src/main/java"), overwrite = true)
+        }
+        val assetsDir = File(sharedMain, "assets")
+        if (assetsDir.isDirectory) {
+            assetsDir.copyRecursively(File(dir, "bundle/src/main/assets"), overwrite = true)
+        }
+    }
+
+    private fun generateSupportHelper(dir: File) {
+        val bundleDir = File(dir, "bundle")
+        val packageName = "io.github.a092devs.nexfusion.bundle.${safePackageSuffix()}"
+        val patchesDir = File(bundleDir, "src/main/kotlin/${packageName.replace(".", "/")}/patches").apply { mkdirs() }
+
+        File(patchesDir, "MorpheExtSupport.kt").writeText("""
+            package $packageName.patches
+
+            import android.content.Context
+            import io.github.a092devs.nexfusion.BundleResources
+            import io.github.a092devs.nexfusion.PatcherLog
+            import io.github.a092devs.nexfusion.addModuleAssets
+            import io.github.a092devs.nexfusion.compat.XC_MethodReplacement
+            import io.github.a092devs.nexfusion.compat.XposedBridge
+            import java.lang.reflect.Modifier
+
+            @Volatile
+            private var morpheExtInitialized = false
+
+            private val morpheExtHooked = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+
+            private val morpheExtPatchClasses = listOf(
+                "app.morphe.extension.shared.patches.PhenotypeFlagManager",
+                "app.morphe.extension.shared.patches.DeviceSpoofHelper",
+                "app.morphe.extension.shared.patches.privacy.SharePrivacyHook",
+                "app.morphe.extension.shared.patches.FloatingTabBarHelper",
+                "app.morphe.extension.shared.patches.LocalCreationDownloader",
+                "app.morphe.extension.shared.patches.PhotosOnlyBackupFilter",
+                "app.morphe.extension.shared.patches.PhotosTimelineFilter",
+                "app.morphe.extension.shared.patches.PhotosModelSeeder",
+                "app.morphe.extension.shared.patches.StoryFontResolver",
+                "app.morphe.extension.gphotos.usbscanner.UsbScannerConfig",
+            )
+
+            internal fun initMorpheExtension(context: Context) {
+                val alreadyInitialized = morpheExtInitialized
+                morpheExtInitialized = true
+                if (alreadyInitialized && runCatching { app.morphe.extension.shared.Utils.getContextOrNull() }.getOrNull() != null) {
+                    return
+                }
+                runCatching {
+                    morpheExtPatchClasses.forEach { markPatchIncluded(it) }
+                }.onFailure { PatcherLog.info(it) { "MorpheExtSupport: markPatchIncluded failed" } }
+                runCatching {
+                    context.addModuleAssets()
+                }.onFailure { PatcherLog.info(it) { "MorpheExtSupport: addModuleAssets failed" } }
+                runCatching {
+                    BundleResources.paths.forEach { path ->
+                        runCatching {
+                            val assets = context.resources.assets
+                            assets.javaClass
+                                .getMethod("addAssetPath", String::class.java)
+                                .invoke(assets, path)
+                        }.onFailure { PatcherLog.info(it) { "MorpheExtSupport: addAssetPath failed: " + path } }
+                    }
+                }.onFailure { PatcherLog.info(it) { "MorpheExtSupport: bundle assets failed" } }
+                runCatching {
+                    app.morphe.extension.shared.Utils.setContext(context)
+                }.onFailure { PatcherLog.info(it) { "MorpheExtSupport: Utils.setContext failed" } }
+            }
+
+            internal fun markPatchIncluded(className: String) {
+                forceStaticReturn(className, "isPatchIncluded", true)
+            }
+
+            private val morpheExtUnmatched = Any()
+
+            internal fun forceStaticReturn(className: String, methodName: String, value: Any?) {
+                val key = className + "#" + methodName
+                if (!morpheExtHooked.add(key)) return
+                try {
+                    val method = Class.forName(className).getDeclaredMethod(methodName)
+                    if (!Modifier.isStatic(method.modifiers)) {
+                        morpheExtHooked.remove(key)
+                        return
+                    }
+                    val constant = coerceReturn(method.returnType, value)
+                    if (constant === morpheExtUnmatched) {
+                        morpheExtHooked.remove(key)
+                        return
+                    }
+                    method.isAccessible = true
+                    XposedBridge.hookMethod(method, XC_MethodReplacement.returnConstant(constant))
+                } catch (t: Throwable) {
+                    morpheExtHooked.remove(key)
+                    PatcherLog.info(t) { "MorpheExtSupport: forceStaticReturn skipped " + key }
+                }
+            }
+
+            private fun coerceReturn(type: Class<*>, value: Any?): Any? {
+                if (!type.isPrimitive) return value
+                if (value == null) return morpheExtUnmatched
+                return when (type) {
+                    java.lang.Boolean.TYPE -> value as? Boolean ?: morpheExtUnmatched
+                    java.lang.Integer.TYPE -> (value as? Number)?.toInt() ?: morpheExtUnmatched
+                    java.lang.Long.TYPE -> (value as? Number)?.toLong() ?: morpheExtUnmatched
+                    java.lang.Short.TYPE -> (value as? Number)?.toShort() ?: morpheExtUnmatched
+                    java.lang.Byte.TYPE -> (value as? Number)?.toByte() ?: morpheExtUnmatched
+                    java.lang.Float.TYPE -> (value as? Number)?.toFloat() ?: morpheExtUnmatched
+                    java.lang.Double.TYPE -> (value as? Number)?.toDouble() ?: morpheExtUnmatched
+                    java.lang.Character.TYPE -> value as? Char ?: morpheExtUnmatched
+                    else -> morpheExtUnmatched
+                }
+            }
+        """.trimIndent())
     }
 
     private fun copyGradleWrapper(targetDir: File) {

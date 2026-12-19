@@ -144,7 +144,8 @@ object ManualPorts {
         """.trimIndent(),
     )
 
-    private val allPorts: Map<String, String> = ports + googlePhotosRuntimePorts
+    private val allPorts: Map<String, String> =
+        ports + googlePhotosRuntimePorts + googlePhotosExtPorts1 + googlePhotosExtPorts2 + googlePhotosExtPorts3
 
     fun sourceFor(patchName: String): String? = allPorts[patchName]
 }
