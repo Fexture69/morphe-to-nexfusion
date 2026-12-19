@@ -34,11 +34,12 @@ internal val googlePhotosExtPorts3: Map<String, String> = mapOf(
 
         val AutoDownloadAiModels = patch(
             name = "Auto-download AI models",
-            description = "Calls the bundled PhotosModelSeeder extension: marks PhotosModelSeeder included, forces isBypassAutoDownload to false (the upstream default option), initializes the extension on Application/HomeActivity start and runs PhotosModelSeeder.enableAndEnsureSeeded from HomeActivity.onCreate. On the ModelDownloadManager class discovered by clinit string, hooks the one-arg state-enum method to return enum constant e and the one-arg boolean gate to return true. Reproduces the ByteSizeFeatureFactory resilience as a runtime fallback: when the original model-property getter returns null because the byte_size column is missing or the size is negative, it re-runs the rky.c.h() size read and returns a Lapjt(long) value (the post-NOP result). Reproduces the MddSharedFileManagerCallback catch-path empty-future replacement approximately by replacing any completed failed Future returned by that callback with the shared empty future field. Limitations: build-time instruction NOPs/rewrites (all if-* instructions in the byte-size factory and only the catch-path invoke-static in the MDD callback) are not performed; the ByteSize hook depends on obfuscated member names rky.c, rkw.h and Lapjt in this app version; the MDD hook depends on cjqg.a and swallows failed futures from the whole callback rather than only catch-path returns; the bypass-auto-download option is fixed to its default false.",
+            description = "Calls the bundled PhotosModelSeeder extension: marks PhotosModelSeeder included, forces isBypassAutoDownload to false and getDefaultAutoDownload to true (the upstream default option), initializes the extension on Application/HomeActivity start and runs PhotosModelSeeder.enableAndEnsureSeeded from HomeActivity.onCreate. On the ModelDownloadManager class discovered by clinit string, hooks the one-arg state-enum method to return enum constant e and the one-arg boolean gate to return true before the original body runs. Reproduces the ByteSizeFeatureFactory resilience as a runtime fallback: when the original model-property getter returns null because the byte_size column is missing or the size is negative, it re-runs the rky.c.h() size read and returns a Lapjt(long) value (the post-NOP result). Reproduces the MddSharedFileManagerCallback catch-path empty-future replacement by scoping a hook on cjqu.m(Throwable) to callback execution and returning the shared empty future field cjqg.a for new byxo exceptions (the missing-file and shared-prefs failure paths). Limitations: build-time instruction NOPs/rewrites (all if-* instructions in the byte-size factory and the two catch-path invoke-static calls in the MDD callback) are not performed; the ByteSize hook depends on obfuscated member names rky.c, rkw.h and Lapjt in this app version; the MDD hook depends on cjqg.a and cjqu.m; the bypass-auto-download option is fixed to its default false.",
             use = true,
         ) {
             markPatchIncluded("app.morphe.extension.shared.patches.PhotosModelSeeder")
             forceStaticReturn("app.morphe.extension.shared.patches.PhotosModelSeeder", "isBypassAutoDownload", false)
+            forceStaticReturn("app.morphe.extension.shared.patches.PhotosModelSeeder", "getDefaultAutoDownload", true)
 
             runCatching {
                 DexMethod("Lcom/google/android/apps/photos/PhotosRoot_Application;->onCreate()V").hookMethod(object : XC_MethodHook() {
@@ -76,7 +77,7 @@ internal val googlePhotosExtPorts3: Map<String, String> = mapOf(
                     if (readyEnumField != null) {
                         runCatching {
                             XposedBridge.hookMethod(stateMethod, object : XC_MethodHook() {
-                                override fun afterHookedMethod(param: MethodHookParam) {
+                                override fun beforeHookedMethod(param: MethodHookParam) {
                                     val ready = runCatching { readyEnumField.get(null) }.getOrNull() ?: return
                                     param.result = ready
                                 }
@@ -108,9 +109,9 @@ internal val googlePhotosExtPorts3: Map<String, String> = mapOf(
                         if (param.result != null) return
                         val rky = param.args.getOrNull(1) ?: return
                         val fallback = runCatching {
-                            val cField = rky.javaClass.getField("c")
+                            val cField = rky.javaClass.getDeclaredField("c").apply { isAccessible = true }
                             val rkw = cField.get(rky) ?: return@runCatching null
-                            val hMethod = rkw.javaClass.getMethod("h")
+                            val hMethod = rkw.javaClass.getDeclaredMethod("h").apply { isAccessible = true }
                             val size = hMethod.invoke(rkw) as? Long ?: return@runCatching null
                             val apjtClass = classLoader.loadClass("apjt")
                             val ctor = apjtClass.getConstructor(java.lang.Long.TYPE)
@@ -121,15 +122,25 @@ internal val googlePhotosExtPorts3: Map<String, String> = mapOf(
                 })
             }
 
+            val aiMddActive = ThreadLocal<Boolean>()
             runCatching {
                 MorpheAiMddCallback.hookMethod(object : XC_MethodHook() {
+                    override fun beforeHookedMethod(param: MethodHookParam) {
+                        aiMddActive.set(true)
+                    }
+
                     override fun afterHookedMethod(param: MethodHookParam) {
-                        if (param.hasThrowable()) return
-                        val result = param.result ?: return
-                        if (result !is java.util.concurrent.Future<*>) return
-                        if (!result.isDone) return
-                        val failed = runCatching { result.get() }.isFailure
-                        if (!failed) return
+                        aiMddActive.remove()
+                    }
+                })
+            }
+
+            runCatching {
+                DexMethod("Lcjqu;->m(Ljava/lang/Throwable;)Lcjqk;").hookMethod(object : XC_MethodHook() {
+                    override fun beforeHookedMethod(param: MethodHookParam) {
+                        if (aiMddActive.get() != true) return
+                        val throwable = param.args.getOrNull(0) as? Throwable ?: return
+                        if (throwable.javaClass.name != "byxo") return
                         val emptyFuture = runCatching {
                             val holderClass = classLoader.loadClass("cjqg")
                             val field = holderClass.getDeclaredField("a").apply { isAccessible = true }
@@ -159,11 +170,12 @@ internal val googlePhotosExtPorts3: Map<String, String> = mapOf(
         private object MorpheStoryState {
             val renderTarget = ThreadLocal<Any?>()
             val cacheLookupActive = ThreadLocal<Boolean>()
+            val memoryBindActive = ThreadLocal<Boolean>()
         }
 
         val StoryFontsMemoryCarousel = patch(
             name = "Story fonts & Memory carousel",
-            description = "Calls the bundled StoryFontResolver extension: marks it included, binds the render-target enum getter and font descriptor fields, initializes the extension on Application/HomeActivity start and pre-warms fonts with ensureFontsAsync. Hooks the TextRenderingUtils font URI resolver (a) to return StoryFontResolver.resolveFontUri and the font byte reader (b) to return StoryFontResolver.readFontBytes. For the inlined 8.4 cache lookup, stages the render target from the parameters of its two callers in SkottieRenderGraphUtil, stages the font descriptor at the cache lookup, and rewrites the returned bytes through overridePendingFontBytes. Applies memory card fonts after MemoryViewBinder.e, forces the two Laris predicates to false/true, and forces the five Laqsx shape/template flags to true. Limitations: the upstream build-time injection at every safe RETURN_VOID of MemoryViewBinder.e is approximated by a single after-method hook on the argument passed to e; forcing Laris.d and Laris.k changes those methods globally rather than only the call sites inside MemoryViewBinder; the cache lookup override depends on the render target being staged synchronously by the d/l callers (other or asynchronous callers are not covered) and relies on the obfuscated method names of this app version; generated fonts still require network access to GitHub on first use and no resources are added at runtime.",
+            description = "Calls the bundled StoryFontResolver extension: marks it included, binds the render-target enum getter and font descriptor fields, initializes the extension on Application/HomeActivity start and pre-warms fonts with ensureFontsAsync. Hooks the TextRenderingUtils font URI resolver (a) to return StoryFontResolver.resolveFontUri and the font byte reader (b) to return StoryFontResolver.readFontBytes. For the inlined 8.4 cache lookup, stages the render target from the parameters of its two callers in SkottieRenderGraphUtil, stages the font descriptor at the cache lookup, and rewrites the returned bytes through overridePendingFontBytes. Applies memory card fonts after MemoryViewBinder.e and scopes the two Laris predicate overrides to MemoryViewBinder.e execution, and forces the five Laqsx shape/template flags to true. Limitations: the upstream build-time injection at every safe RETURN_VOID of MemoryViewBinder.e is approximated by a single after-method hook on the argument passed to e; the Laris.d/Laris.k overrides apply throughout MemoryViewBinder.e execution rather than only at its direct call sites; the cache lookup override depends on the render target being staged synchronously by the d/l callers (other or asynchronous callers are not covered) and relies on the obfuscated method names of this app version; first-use story fonts still require the bundled/network font assets and no resources are added at runtime.",
             use = true,
         ) {
             val resolverClass = "app.morphe.extension.shared.patches.StoryFontResolver"
@@ -230,7 +242,7 @@ internal val googlePhotosExtPorts3: Map<String, String> = mapOf(
             }
 
             runCatching {
-                DexMethod("Lbmuy;->d(Landroid/content/Context;Ljava/util/Map;Lcjpt;Lj\${'$'}/util/concurrent/ConcurrentHashMap;Lmuz;Lbmsx;Lbmva;Ljava/util/concurrent/Executor;Laqsx;Lcxjq;)Ljava/lang/Object;").hookMethod(object : XC_MethodHook() {
+                DexMethod("Lbmuy;->d(Landroid/content/Context;Ljava/util/Map;Lcjpt;Lj${'$'}/util/concurrent/ConcurrentHashMap;Lmuz;Lbmsx;Lbmva;Ljava/util/concurrent/Executor;Laqsx;Lcxjq;)Ljava/lang/Object;").hookMethod(object : XC_MethodHook() {
                     override fun beforeHookedMethod(param: MethodHookParam) {
                         MorpheStoryState.renderTarget.set(param.args.getOrNull(5))
                     }
@@ -242,7 +254,7 @@ internal val googlePhotosExtPorts3: Map<String, String> = mapOf(
             }
 
             runCatching {
-                DexMethod("Lbmuy;->o(Laqsx;Lbmyg;Lbmyj;Lbmyk;Lj\${'$'}/util/concurrent/ConcurrentHashMap;)[B").hookMethod(object : XC_MethodHook() {
+                DexMethod("Lbmuy;->o(Laqsx;Lbmyg;Lbmyj;Lbmyk;Lj${'$'}/util/concurrent/ConcurrentHashMap;)[B").hookMethod(object : XC_MethodHook() {
                     override fun beforeHookedMethod(param: MethodHookParam) {
                         val target = MorpheStoryState.renderTarget.get() ?: return
                         val staged = runCatching {
@@ -266,7 +278,12 @@ internal val googlePhotosExtPorts3: Map<String, String> = mapOf(
 
             runCatching {
                 DexMethod("Lapzl;->e(Lbfdf;)V").hookMethod(object : XC_MethodHook() {
+                    override fun beforeHookedMethod(param: MethodHookParam) {
+                        MorpheStoryState.memoryBindActive.set(true)
+                    }
+
                     override fun afterHookedMethod(param: MethodHookParam) {
+                        MorpheStoryState.memoryBindActive.remove()
                         runCatching {
                             app.morphe.extension.shared.patches.StoryFontResolver.applyMemoryCardFonts(param.args.getOrNull(0))
                         }
@@ -277,6 +294,7 @@ internal val googlePhotosExtPorts3: Map<String, String> = mapOf(
             runCatching {
                 DexMethod("Laris;->d(Lcpca;Laqha;)Z").hookMethod(object : XC_MethodHook() {
                     override fun beforeHookedMethod(param: MethodHookParam) {
+                        if (MorpheStoryState.memoryBindActive.get() != true) return
                         param.result = false
                     }
                 })
@@ -285,6 +303,7 @@ internal val googlePhotosExtPorts3: Map<String, String> = mapOf(
             runCatching {
                 DexMethod("Laris;->k(Lcpca;Laqha;)Z").hookMethod(object : XC_MethodHook() {
                     override fun beforeHookedMethod(param: MethodHookParam) {
+                        if (MorpheStoryState.memoryBindActive.get() != true) return
                         param.result = true
                     }
                 })
@@ -359,11 +378,13 @@ internal val googlePhotosExtPorts3: Map<String, String> = mapOf(
 
         val RestoreMadeForYouCreationDownloads = patch(
             name = "Restore Made for You & creation downloads",
-            description = "Calls the bundled LocalCreationDownloader extension: marks it included, binds its dynamic status/state-flow/presenter/URI-provider/quality symbols to the names resolved in the analyzed app dex, and hooks the SaveCreationMixin save-execution method to return true when onSaveRequested handles the request, its is-saved checker through isCreationSaved, the MFYCreationMixin save method through onMfySaveRequested (short-circuiting void on true), its bind method through onMfyMixinBound, and the MFYSectionDelegate card method through shouldFilterMfyCard (returning null when filtered). Forces the first no-arg boolean feature method read by MFYSectionDelegate.l (Lszk.m) to true. Limitations: the build-time CreateItemUpdate rewrites (removing the first CHECK_CAST and replacing the second CHECK_CAST plus IGET_OBJECT with safeSlm) and the triple NOP of the NoWhenBranchMatchedException throw in the create-item button-text renderer cannot be reproduced at runtime and remain unpatched, so an unexpected tile status type can still raise ClassCastException and an unmatched status branch can still throw; the extension bound-symbol getters are forced to the obfuscated names resolved for this app version instead of being derived per launch; all upstream behavior is otherwise implemented through runtime hooks.",
+            description = "Calls the bundled LocalCreationDownloader extension: marks it included, forces isDcimControlIncluded to true and getDefaultDcimDecoupling to true, binds its dynamic status/state-flow/presenter/URI-provider/quality symbols to the names resolved in the analyzed app dex, and hooks the SaveCreationMixin save-execution method to return true when onSaveRequested handles the request, its is-saved checker through isCreationSaved, the MFYCreationMixin save method through onMfySaveRequested (short-circuiting void on true), its bind method through onMfyMixinBound, and the MFYSectionDelegate card method through shouldFilterMfyCard (returning null when filtered). Forces the first no-arg boolean feature method read by MFYSectionDelegate.l (Lszk.m) to true. Limitations: the build-time CreateItemUpdate rewrites (removing the first CHECK_CAST and replacing the second CHECK_CAST plus IGET_OBJECT with safeSlm) and the triple NOP of the NoWhenBranchMatchedException throw in the create-item button-text renderer cannot be reproduced at runtime and remain unpatched, so an unexpected tile status type can still raise ClassCastException and an unmatched status branch can still throw; the extension bound-symbol getters are forced to the obfuscated names resolved for this app version instead of being derived per launch; all upstream behavior is otherwise implemented through runtime hooks.",
             use = true,
         ) {
             val downloader = "app.morphe.extension.shared.patches.LocalCreationDownloader"
             markPatchIncluded(downloader)
+            forceStaticReturn(downloader, "isDcimControlIncluded", true)
+            forceStaticReturn(downloader, "getDefaultDcimDecoupling", true)
             forceStaticReturn(downloader, "getBoundStatusInterfaceClass", "teh")
             forceStaticReturn(downloader, "getBoundSavedStatusClass", "teg")
             forceStaticReturn(downloader, "getBoundSavedStatusField", "a")
@@ -557,7 +578,7 @@ internal val googlePhotosExtPorts3: Map<String, String> = mapOf(
 
         val DcimBackupFolderControl = patch(
             name = "DCIM & backup folder control",
-            description = "Calls the bundled LocalCreationDownloader and PhotosOnlyBackupFilter extensions: marks both included, forces isDcimControlIncluded to true and getDefaultDcimDecoupling to true, forces PhotosOnlyBackupFilter.getDefaultEnabled to false (the upstream toggle-off default), and hooks the backup eligibility query through onBackupQueryStart at entry and by removing the literal camera-folder OR clause then passing the clause through applyPhotosOnlyFilter at exit. Hooks the legacy DCIM check to return false for /dcim/ paths containing /camera and /100 and ending in /dcim when decoupling is enabled, and adapts the modern builder path by clearing the inCameraFolder boolean on the built ExistentialData-like objects (Labga.n, Labfr.n, Labdd.a) when the builder filepath matches the same criteria. Wraps the backup notification scheduling method by logging and clearing any throwable in an after-hook, so crashes are guarded while notifications still run. Approximates the upload-status badge SGET rewrite by replacing a returned QUEUED Lavul status with NOT_UPLOADED, scopes the device-folders builder k(false) suppression to the device-folders query method with a thread-local, and hooks InCameraFolderFeature constructors and bucketId to apply resolveBucketId, resolveDecoupledCameraFlag and resolveBucketIdInt. Limitations: the modern InCameraFolderSetter fingerprint used upstream does not match this app dex, so the adapted builder/build hooks above are used and are best effort (final boolean field writes via reflection); the Parcelable constructor flag rewrite is applied after construction instead of before the iput; the upload-badge rewrite is a post-return replacement of QUEUED rather than a call-site SGET replacement; the device-folders rewrite is a scoped runtime skip of Laaoj.k(false) rather than NOP bytecode; the option values are fixed to their upstream defaults (decouple enabled, photos-only toggle-off) and the settings UI toggles depend on the shared Morphe settings screen; the notification guard clears any throwable from the whole scheduling method, matching the upstream whole-body try/catch.",
+            description = "Calls the bundled LocalCreationDownloader and PhotosOnlyBackupFilter extensions: marks both included, forces isDcimControlIncluded to true and getDefaultDcimDecoupling to true, forces PhotosOnlyBackupFilter.getDefaultEnabled to false (the upstream toggle-off default), and hooks the backup eligibility query through onBackupQueryStart at entry and by removing the literal camera-folder OR clause then passing the clause through applyPhotosOnlyFilter at exit. Hooks the legacy DCIM check to return false for /dcim/ paths containing /camera and /100 and ending in /dcim when decoupling is enabled, and reproduces the modern InCameraFolder setter injection on the 8.4 builder method Labga.j(Z)V by forcing its boolean argument to false when the builder's filepath field d matches the same criteria. Wraps the backup notification scheduling method by logging and clearing any throwable in an after-hook, so crashes are guarded while notifications still run. Approximates the upload-status badge SGET rewrite by replacing a returned QUEUED Lavul status with NOT_UPLOADED, scopes the device-folders builder k(false) suppression to the device-folders query method with a thread-local, and hooks InCameraFolderFeature constructors and bucketId to apply resolveBucketId, resolveDecoupledCameraFlag and resolveBucketIdInt. Limitations: the modern setter hook is bound to the resolved 8.4 class/method Labga.j(Z)V and field d rather than discovered by the upstream literal-32 fingerprint; the Parcelable constructor flag rewrite is applied after construction instead of before the iput; the upload-badge rewrite is a post-return replacement of QUEUED rather than a call-site SGET replacement; the device-folders rewrite is a scoped runtime skip of Laaoj.k(false) rather than NOP bytecode; the option values are fixed to their upstream defaults (decouple enabled, photos-only toggle-off) and the settings UI toggles depend on the shared Morphe settings screen; the notification guard clears any throwable from the whole scheduling method, matching the upstream whole-body try/catch.",
             use = true,
         ) {
             markPatchIncluded("app.morphe.extension.shared.patches.LocalCreationDownloader")
@@ -612,29 +633,22 @@ internal val googlePhotosExtPorts3: Map<String, String> = mapOf(
                 })
             }
 
-            fun hookBuilderMethod(signature: String, filepathField: String, resultField: String) {
-                runCatching {
-                    DexMethod(signature).hookMethod(object : XC_MethodHook() {
-                        override fun afterHookedMethod(param: MethodHookParam) {
-                            val builder = param.thisObject ?: return
-                            val result = param.result ?: return
-                            val path = MorpheDcimPaths.optionalString(MorpheDcimPaths.fieldValue(builder, filepathField))
-                            if (!MorpheDcimPaths.shouldZero(path)) return
-                            runCatching { XposedHelpers.setBooleanField(result, resultField, false) }
-                        }
-                    })
-                }
+            runCatching {
+                DexMethod("Labga;->j(Z)V").hookMethod(object : XC_MethodHook() {
+                    override fun beforeHookedMethod(param: MethodHookParam) {
+                        val builder = param.thisObject ?: return
+                        val path = MorpheDcimPaths.optionalString(MorpheDcimPaths.fieldValue(builder, "d"))
+                        if (MorpheDcimPaths.shouldZero(path)) param.args[0] = false
+                    }
+                })
             }
-            hookBuilderMethod("Labga;->n()Labgb;", "d", "D")
-            hookBuilderMethod("Labfr;->n()Labfs;", "I", "H")
-            hookBuilderMethod("Labdd;->a()Labde;", "v", "s")
 
             runCatching {
                 MorpheBackupNotifySchedule.hookMethod(object : XC_MethodHook() {
                     override fun afterHookedMethod(param: MethodHookParam) {
                         val failure = param.throwable ?: return
                         runCatching { Log.w("BackupNotificationMgr", "Guarded notification scheduling failure", failure) }
-                        param.result = null
+                        param.throwable = null
                     }
                 })
             }
