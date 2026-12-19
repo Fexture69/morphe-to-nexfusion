@@ -701,7 +701,7 @@ internal val googlePhotosExtPorts3: Map<String, String> = mapOf(
                                 if (param.args.size >= 2) {
                                     runCatching {
                                         param.args[0] = app.morphe.extension.shared.patches.LocalCreationDownloader.resolveBucketId(
-                                            param.args[0] as? java.lang.Integer,
+                                            (param.args[0] as? Number)?.toInt() ?: -1739773001,
                                         )
                                     }
                                     runCatching {
@@ -741,9 +741,9 @@ internal val googlePhotosExtPorts3: Map<String, String> = mapOf(
                         XposedBridge.hookMethod(bucketIdMethod, object : XC_MethodHook() {
                             override fun beforeHookedMethod(param: MethodHookParam) {
                                 val instance = param.thisObject ?: return
-                                val bucket = MorpheDcimPaths.fieldValue(instance, "b") as? java.lang.Integer
+                                val bucket = MorpheDcimPaths.fieldValue(instance, "b") as? Number
                                 val resolved = runCatching {
-                                    app.morphe.extension.shared.patches.LocalCreationDownloader.resolveBucketIdInt(bucket)
+                                    app.morphe.extension.shared.patches.LocalCreationDownloader.resolveBucketIdInt(bucket?.toInt() ?: -1739773001)
                                 }.getOrDefault(-1739773001)
                                 param.result = resolved
                             }
