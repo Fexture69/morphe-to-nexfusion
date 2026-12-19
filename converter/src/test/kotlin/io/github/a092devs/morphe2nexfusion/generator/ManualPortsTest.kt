@@ -56,6 +56,15 @@ class ManualPortsTest {
     }
 
     @Test
+    fun backupQueryRewriteKeepsSqlTokenBoundary() {
+        val source = assertNotNull(ManualPorts.sourceFor("DCIM & backup folder control"))
+        assertTrue(
+            source.contains("""replace(" OR backup_folders.bucket_id IS NOT NULL ", " ")"""),
+            "Removing the backup_folders OR clause must leave a space so SQLite does not see a glued token like 0OR",
+        )
+    }
+
+    @Test
     fun extensionBackedPortsCallBundledMorpheCode() {
         for (name in extensionBacked) {
             val source = assertNotNull(ManualPorts.sourceFor(name), name)

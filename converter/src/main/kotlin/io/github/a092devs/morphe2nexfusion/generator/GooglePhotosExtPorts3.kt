@@ -615,7 +615,7 @@ internal val googlePhotosExtPorts3: Map<String, String> = mapOf(
 
                     override fun afterHookedMethod(param: MethodHookParam) {
                         val raw = param.result as? String ?: return
-                        val stripped = raw.replace(" OR backup_folders.bucket_id IS NOT NULL ", "")
+                        val stripped = raw.replace(" OR backup_folders.bucket_id IS NOT NULL ", " ")
                         val filtered = runCatching {
                             app.morphe.extension.shared.patches.PhotosOnlyBackupFilter.applyPhotosOnlyFilter(stripped)
                         }.getOrNull()
